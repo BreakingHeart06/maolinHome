@@ -1,0 +1,14 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<svg version="1.1" xmlns:xlink="http://www.w3.org/1999/xlink" width="182px" height="82px" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <mask fill="white" id="clip17">
+      <path d="M 245 209  C 240.005 209  236 204.995  236 200  L 236 136  C 236 131.005  240.005 127  245 127  L 409 127  C 413.995 127  418 131.005  418 136  L 418 200  C 418 204.995  413.995 209  409 209  " fill-rule="evenodd" />
+    </mask>
+  </defs>
+  <g transform="matrix(1 0 0 1 -236 -127 )">
+    <path d="M 236 127  L 418 127  L 418 209  L 236 209  L 236 127  " fill-rule="nonzero" fill="#cccccc" stroke="none" mask="url(#clip17)" />
+    <path d="M 242 133  L 412 133  L 412 203  L 242 203  L 242 133  " fill-rule="nonzero" fill="#ffffff" stroke="none" mask="url(#clip17)" />
+    <path d="M 336.79 151.6  C 333.346 151.6  330.64 148.894  330.64 145.45  C 330.64 142.006  333.346 139.3  336.79 139.3  C 340.234 139.3  342.94 142.006  342.94 145.45  C 342.94 148.894  340.234 151.6  336.79 151.6  " fill-rule="nonzero" fill="#cccccc" stroke="none" mask="url(#clip17)" />
+    <path d="M 244 201  L 244 164.7  L 285.5 148.2  L 343.6 183.158241758242  L 376.8 158.1  L 410 183.158241758242  L 410 201  L 244 201  " fill-rule="nonzero" fill="#169bd5" stroke="none" mask="url(#clip17)" />
+  </g>
+</svg>
