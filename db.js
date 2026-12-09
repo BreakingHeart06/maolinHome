@@ -83,7 +83,7 @@ async function loginUser(phone, password) {
   return { ok: false, msg: '手机号或密码错误（如未注册请先注册）' };
 }
 
-// 3. 全站登录态同步：自动给 Axure 变量赋值 + 顶部显示昵称 + 修复个人中心用户名与手机号
+// 3. 全站登录态同步：自动给 Axure 所有全局变量赋值 + 放行“查看档案”与“个人中心”
 (function syncAxureLoginState() {
   const user = localStorage.getItem('maolin_current_user'); // 真实手机号
   const nick = localStorage.getItem('maolin_current_nick'); // 真实昵称
@@ -96,6 +96,17 @@ async function loginUser(phone, password) {
         $axure.setGlobalVariable('phone', user);
         $axure.setGlobalVariable('OnLoadVariable', '1');
         $axure.setGlobalVariable('login', '1');
+        // 遍历 Axure 内部所有全局变量，凡是空的或为 0 的状态变量统一激活
+        if ($axure.globalVariableProvider && $axure.globalVariableProvider.getVariableValues) {
+          const allVars = $axure.globalVariableProvider.getVariableValues();
+          Object.keys(allVars || {}).forEach(k => {
+            if (k.toLowerCase().includes('phone') || k.includes('号')) {
+              $axure.setGlobalVariable(k, user);
+            } else if (!allVars[k] || allVars[k] === '0' || allVars[k] === 'false') {
+              $axure.setGlobalVariable(k, nick);
+            }
+          });
+        }
       }
     } catch (e) {}
   }
@@ -104,7 +115,7 @@ async function loginUser(phone, password) {
   window.addEventListener('load', function() {
     applyVars();
 
-    // 1) 替换页面上的默认占位手机号（如 21323123213213）和默认用户名文本框
+    // 1) 替换页面上的默认占位手机号和用户名文本框
     document.querySelectorAll('span, p, div').forEach(el => {
       if (el.children.length === 0 && el.innerText.trim() === '21323123213213') {
         el.innerText = user;
@@ -121,7 +132,7 @@ async function loginUser(phone, password) {
       }
     });
 
-    // 2) 右上角“个人中心”显示当前昵称，且点击时直接进入个人中心页
+    // 2) 右上角“个人中心”显示当前昵称并直接跳转
     document.querySelectorAll('span').forEach(sp => {
       if (sp.innerText.trim() === '个人中心') {
         sp.innerText = `个人中心 (${nick})`;
@@ -137,6 +148,35 @@ async function loginUser(phone, password) {
             }, true);
           });
         }
+      }
+    });
+
+    // 3) 拦截“查看档案”按钮：已登录时直接跳往对应动物档案页，不弹“请先登录”
+    document.querySelectorAll('span').forEach(sp => {
+      if (sp.innerText.trim() === '查看档案') {
+        const btnBox = sp.closest('.ax_default');
+        if (!btnBox) return;
+        btnBox.style.cursor = 'pointer';
+        ['mousedown', 'mouseup', 'click'].forEach(evt => {
+          btnBox.addEventListener(evt, function(e) {
+            e.stopImmediatePropagation();
+            if (evt !== 'click') return;
+            // 自动寻找同一张卡片里的动物名字（如 小橘 / 可乐 / 麻薯 等）
+            const btnRect = btnBox.getBoundingClientRect();
+            let petName = '';
+            document.querySelectorAll('span').forEach(other => {
+              const txt = other.innerText.trim();
+              if (!txt || txt === '查看档案' || txt === '疫苗完成' || txt === '已绝育' || txt === '待领养') return;
+              const r = other.getBoundingClientRect();
+              if (Math.abs(r.top - btnRect.top) < 60 && Math.abs(r.left - btnRect.left) < 260) {
+                petName = txt;
+              }
+            });
+            if (petName) {
+              window.location.href = encodeURIComponent(petName) + '.html#your_name=' + encodeURIComponent(nick) + '&CSUM=1';
+            }
+          }, true);
+        });
       }
     });
   });
