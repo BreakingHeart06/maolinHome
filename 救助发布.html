@@ -1,6 +1,7 @@
 ﻿<!DOCTYPE html>
 <html>
   <head>
+    <script src="db.js"></script>
     <title>救助发布</title>
     <meta http-equiv="X-UA-Compatible" content="IE=edge"/>
     <meta http-equiv="content-type" content="text/html; charset=utf-8"/>
@@ -528,13 +529,10 @@
       </div>
     </div>
     <script src="resources/scripts/axure/ios.js"></script>
-    <script src="db.js"></script>
     <script>
     document.addEventListener('mousedown', function(e) {
       const target = e.target.closest('div, button, span, a');
       if (!target || !target.innerText || !target.innerText.includes('发布信息')) return;
-
-      alert('已触发提交，正在写入数据库！');
 
       const inputs = document.querySelectorAll('input[type="text"], textarea');
       const vals = Array.from(inputs).map(i => i.value.trim());
@@ -566,6 +564,7 @@
       }).catch(err => alert('网络报错: ' + err));
     }, true);
     </script>
-    <script src="db.js"></script>
   </body>
 </html>
+
+
