@@ -83,241 +83,33 @@ async function loginUser(phone, password) {
   return { ok: false, msg: '手机号或密码错误（如未注册请先注册）' };
 }
 
-// 3. 全站登录态强同步 + 救助/领养计数与个人中心跳转恢复
-(function syncAxureFullState() {
-  const user = localStorage.getItem('maolin_current_user'); // 真实手机号
-  const nick = localStorage.getItem('maolin_current_nick'); // 真实昵称
+// 3. 仅把云端账号写入 Axure 原生全局变量（绝不劫持任何点击与页面跳转，完整保留 RP 所有原生功能）
+(function injectAxureNativeVars() {
+  const user = localStorage.getItem('maolin_current_user');
+  const nick = localStorage.getItem('maolin_current_nick');
   if (!user || !nick) return;
 
-  // 当前账号的救助数、领养数本地增量记录
-  const rescueKey = `maolin_rescue_add_${user}`;
-  const adoptKey = `maolin_adopt_add_${user}`;
-  const addRescue = parseInt(localStorage.getItem(rescueKey) || '0', 10);
-  const addAdopt = parseInt(localStorage.getItem(adoptKey) || '0', 10);
-
-  // 生成携带完整 Axure 全局变量的跳转链接
-  function buildAxureUrl(targetPage) {
-    const params = new URLSearchParams();
-    try {
-      if (window.$axure && $axure.globalVariableProvider && $axure.globalVariableProvider.getVariableValues) {
-        const currentVars = $axure.globalVariableProvider.getVariableValues() || {};
-        Object.keys(currentVars).forEach(k => {
-          if (currentVars[k] !== undefined && currentVars[k] !== '') {
-            params.set(k, currentVars[k]);
-          }
-        });
-      }
-    } catch (e) {}
+  // 如果当前网址哈希里还没有带上 your_name，静默补进 URL 哈希供 Axure 原生脚本读取
+  const hash = window.location.hash || '';
+  if (!hash.includes('your_name=')) {
+    const cleanHash = hash.replace(/^#/, '');
+    const params = new URLSearchParams(cleanHash);
     params.set('your_name', nick);
     params.set('phone', user);
     params.set('CSUM', '1');
-    return targetPage + '#' + params.toString();
+    history.replaceState(null, '', '#' + params.toString());
   }
 
-  // 把登录态写入 Axure 变量（仅更新登录相关变量，不动业务筛选变量）
-  function syncVars() {
+  function syncNative() {
     try {
       if (window.$axure && typeof $axure.setGlobalVariable === 'function') {
         $axure.setGlobalVariable('your_name', nick);
         $axure.setGlobalVariable('phone', user);
-        $axure.setGlobalVariable('OnLoadVariable', '1');
-        // 检查 RP 里常见的登录状态标记变量（如果原本存在且为空，则设为 1）
-        if ($axure.globalVariableProvider && $axure.globalVariableProvider.getVariableValues) {
-          const vars = $axure.globalVariableProvider.getVariableValues() || {};
-          Object.keys(vars).forEach(k => {
-            if (/^(login|denglu|dl|islogin|state|status|flag)$/i.test(k) && (!vars[k] || vars[k] === '0')) {
-              $axure.setGlobalVariable(k, '1');
-            }
-          });
-        }
       }
     } catch (e) {}
   }
 
-  // 劫持 Axure 内部页面跳转方法：一旦登录态存在，阻止任何自动踢向“登录.html”的跳转
-  function hookAxureNavigate() {
-    try {
-      if (window.$axure && $axure.navigate && !window.$axure._maolinHooked) {
-        const origNav = $axure.navigate;
-        $axure.navigate = function(options) {
-          const url = typeof options === 'string' ? options : (options && options.url);
-          if (url && decodeURIComponent(url).includes('登录.html')) {
-            console.log('已处于云端登录态，拦截多余的登录跳转');
-            return;
-          }
-          return origNav.apply(this, arguments);
-        };
-        window.$axure._maolinHooked = true;
-      }
-    } catch (e) {}
-  }
-
-  function patchPageDOM() {
-    syncVars();
-    hookAxureNavigate();
-
-    // 1) 修正个人中心里的默认占位手机号
-    document.querySelectorAll('span, p, div').forEach(el => {
-      if (el.children.length === 0 && el.innerText.trim() === '21323123213213') {
-        el.innerText = user;
-      }
-    });
-    document.querySelectorAll('input').forEach(inp => {
-      const val = (inp.value || '').trim();
-      const label = inp.parentElement ? inp.parentElement.getAttribute('data-label') : '';
-      if (val === '21323123213213' || label === 'phone' || label === '号码') {
-        inp.value = user;
-      } else if ((label === 'you name' || label === 'name' || label === '昵称') && !val) {
-        inp.value = nick;
-      }
-    });
-
-    // 2) 导航栏“个人中心”显示当前昵称
-    document.querySelectorAll('span').forEach(sp => {
-      if (sp.innerText.trim() === '个人中心') {
-        sp.innerText = `个人中心 (${nick})`;
-      }
-    });
-
-    // 3) 个人中心页面：自动把新增的救助数 / 领养数累加到展示数字上
-    if (decodeURIComponent(window.location.href).includes('个人中心.html') && !window._maolinCountApplied) {
-      const allLabels = Array.from(document.querySelectorAll('.ax_default'));
-      const rescueLabel = allLabels.find(el => el.innerText.trim().includes('救助') && el.innerText.trim().length <= 6);
-      const adoptLabel = allLabels.find(el => el.innerText.trim().includes('领养') && el.innerText.trim().length <= 6);
-
-      if (rescueLabel && addRescue > 0) {
-        const rRect = rescueLabel.getBoundingClientRect();
-        allLabels.forEach(numEl => {
-          const numTxt = numEl.innerText.trim();
-          if (/^\d+$/.test(numTxt)) {
-            const nRect = numEl.getBoundingClientRect();
-            if (Math.abs(nRect.left - rRect.left) < 80 && Math.abs(nRect.top - rRect.top) < 90) {
-              const span = numEl.querySelector('span');
-              if (span) span.innerText = String(parseInt(numTxt, 10) + addRescue);
-            }
-          }
-        });
-      }
-
-      if (adoptLabel && addAdopt > 0) {
-        const aRect = adoptLabel.getBoundingClientRect();
-        allLabels.forEach(numEl => {
-          const numTxt = numEl.innerText.trim();
-          if (/^\d+$/.test(numTxt)) {
-            const nRect = numEl.getBoundingClientRect();
-            if (Math.abs(nRect.left - aRect.left) < 80 && Math.abs(nRect.top - aRect.top) < 90) {
-              const span = numEl.querySelector('span');
-              if (span) span.innerText = String(parseInt(numTxt, 10) + addAdopt);
-            }
-          }
-        });
-      }
-      if (rescueLabel || adoptLabel) window._maolinCountApplied = true;
-    }
-  }
-
-  patchPageDOM();
-  window.addEventListener('DOMContentLoaded', patchPageDOM);
-  window.addEventListener('load', patchPageDOM);
-  let ticks = 0;
-  const timer = setInterval(() => {
-    patchPageDOM();
-    if (++ticks >= 12) clearInterval(timer);
-  }, 200);
-
-  // 4) 全局点击拦截：
-  // - 顶部导航（首页、找TA领养、申请领养、宠物档案、救助发布、个人中心）全部带登录态直接跳
-  // - 救助发布提交后 -> 救助数 +1 并跳转个人中心
-  // - 申请领养提交后 -> 领养数 +1 并跳转个人中心
-  const navMap = {
-    '首页': 'index.html',
-    '找TA领养': '找TA领养.html',
-    '申请领养': '申请领养.html',
-    '宠物档案': '宠物档案.html',
-    '救助发布': '救助发布.html'
-  };
-
-  ['mousedown', 'mouseup', 'click'].forEach(evtName => {
-    document.addEventListener(evtName, function(e) {
-      const box = e.target.closest('.ax_default');
-      if (!box) return;
-      const txt = box.innerText.trim();
-
-      // A. 导航栏直达，彻底绕过主页里的“未登录弹窗”
-      if (navMap[txt]) {
-        e.stopImmediatePropagation();
-        if (evtName === 'click') {
-          window.location.href = buildAxureUrl(navMap[txt]);
-        }
-        return;
-      }
-
-      if (txt.startsWith('个人中心')) {
-        e.stopImmediatePropagation();
-        if (evtName === 'click') {
-          window.location.href = buildAxureUrl('个人中心.html');
-        }
-        return;
-      }
-
-      // B. 详情页里的“申请领养”按钮 -> 带登录态跳入申请领养页
-      if (txt === '申请领养' && !decodeURIComponent(window.location.href).includes('申请领养.html')) {
-        e.stopImmediatePropagation();
-        if (evtName === 'click') {
-          window.location.href = buildAxureUrl('申请领养.html');
-        }
-        return;
-      }
-
-      // C. 救助发布页点击“发布信息” -> 写入后救助数 +1 并跳转个人中心
-      if (txt === '发布信息' && decodeURIComponent(window.location.href).includes('救助发布.html')) {
-        if (evtName === 'click') {
-          localStorage.setItem(rescueKey, String(addRescue + 1));
-          setTimeout(() => {
-            window.location.href = buildAxureUrl('个人中心.html');
-          }, 500);
-        }
-        return;
-      }
-
-      // D. 申请领养页点击“提交申请” -> 写入后领养数 +1 并跳转个人中心
-      if ((txt === '提交申请' || txt === '确认提交') && decodeURIComponent(window.location.href).includes('申请领养.html')) {
-        if (evtName === 'click') {
-          localStorage.setItem(adoptKey, String(addAdopt + 1));
-          setTimeout(() => {
-            window.location.href = buildAxureUrl('个人中心.html');
-          }, 500);
-        }
-        return;
-      }
-
-      // E. 查看动物档案按钮
-      if (txt === '查看档案') {
-        e.stopImmediatePropagation();
-        if (evtName !== 'click') return;
-        const btnRect = box.getBoundingClientRect();
-        let petName = '';
-        let minDist = 9999;
-        document.querySelectorAll('.ax_default span').forEach(sp => {
-          const name = sp.innerText.trim();
-          if (!name || ['查看档案', '疫苗完成', '已绝育', '待领养', '我要领养', '首页', '找TA领养', '申请领养', '宠物档案', '救助发布'].includes(name)) return;
-          if (name.startsWith('个人中心') || name.includes('毛邻家园')) return;
-          const r = sp.getBoundingClientRect();
-          if (r.width === 0 || r.height === 0) return;
-          const dx = btnRect.left - r.left;
-          const dy = Math.abs(btnRect.top - r.top);
-          if (dx > -50 && dx < 350 && dy < 120) {
-            const dist = Math.hypot(dx, dy);
-            if (dist < minDist) {
-              minDist = dist;
-              petName = name;
-            }
-          }
-        });
-        if (petName) {
-          window.location.href = buildAxureUrl(encodeURIComponent(petName) + '.html');
-        }
-      }
-    }, true);
-  });
+  syncNative();
+  window.addEventListener('DOMContentLoaded', syncNative);
+  window.addEventListener('load', syncNative);
 })();

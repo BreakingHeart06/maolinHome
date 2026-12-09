@@ -246,16 +246,16 @@
 
             const res = await loginUser(phone, pwd);
             if (res.ok) {
-              // 只有账号和密码都在数据库里匹配成功，才放行
               const nick = localStorage.getItem('maolin_current_nick') || phone;
-              if (window.$axure && $axure.setGlobalVariable) {
-                $axure.setGlobalVariable('your_name', nick);
-                $axure.setGlobalVariable('OnLoadVariable', '1');
-              }
+              // 保留 URL 里原有的所有 Axure 全局变量，只填入登录账号信息
+              const params = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+              params.set('your_name', nick);
+              params.set('phone', phone.trim());
+              params.set('dljmmm', pwd.trim());
+              params.set('CSUM', '1');
               alert(res.msg);
-              window.location.href = 'index.html#your_name=' + encodeURIComponent(nick) + '&CSUM=1';
+              window.location.href = 'index.html#' + params.toString();
             } else {
-              // 账号或密码错误：显示红字 + 弹窗提示，留在当前页
               if (errLabel) {
                 const sp = errLabel.querySelector('span');
                 if (sp) sp.innerText = res.msg;
