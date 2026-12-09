@@ -183,5 +183,14 @@
       </div>
     </div>
     <script src="resources/scripts/axure/ios.js"></script>
+    <script src="db.js"></script>
+    <script>
+      // 自动把刚注册的昵称填进中间的文本框（u600_input）
+      window.addEventListener('load', function() {
+        const nick = localStorage.getItem('maolin_current_nick') || '爱心用户';
+        const box = document.getElementById('u600_input');
+        if (box) box.value = nick;
+      });
+    </script>
   </body>
 </html>

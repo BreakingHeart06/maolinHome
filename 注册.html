@@ -260,5 +260,31 @@
       </div>
     </div>
     <script src="resources/scripts/axure/ios.js"></script>
+    <script src="db.js"></script>
+    <script>
+      // 拦截“提交注册”按钮（u578），真实校验并写入 Supabase
+      document.getElementById('u578').addEventListener('mousedown', async function(e) {
+        e.stopImmediatePropagation(); // 阻止 Axure 无条件跳转
+        const nickname = document.getElementById('u573_input').value;
+        const p1 = document.getElementById('u574_input').value;
+        const p2 = document.getElementById('u575_input').value;
+        const phone = document.getElementById('u576_input').value;
+
+        if (!phone || phone.length < 6) {
+          alert('请输入正确的手机号！');
+          return;
+        }
+        if (!p1 || p1 !== p2) {
+          alert('两次输入的密码不一致！');
+          return;
+        }
+        const res = await registerUser(phone, p1, nickname);
+        if (res.ok) {
+          window.location.href = '注册成功.html';
+        } else {
+          alert(res.msg);
+        }
+      }, true);
+    </script>
   </body>
 </html>

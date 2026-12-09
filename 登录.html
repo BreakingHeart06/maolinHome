@@ -227,5 +227,22 @@
       </div>
     </div>
     <script src="resources/scripts/axure/ios.js"></script>
+    <script src="db.js"></script>
+    <script>
+      // 拦截“登录”按钮（u448），去云端核对手机号和密码
+      document.getElementById('u448').addEventListener('mousedown', async function(e) {
+        e.stopImmediatePropagation(); // 阻止 Axure 假跳转
+        const phone = document.getElementById('u446_input').value;
+        const pwd = document.getElementById('u447_input').value;
+
+        const res = await loginUser(phone, pwd);
+        if (res.ok) {
+          alert(res.msg);
+          window.location.href = 'index.html';
+        } else {
+          alert(res.msg);
+        }
+      }, true);
+    </script>
   </body>
 </html>
