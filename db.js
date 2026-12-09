@@ -1,6 +1,60 @@
 const SUPABASE_URL = 'https://xoankesymozojgxcrhkl.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhvYW5rZXN5bW96b2pneGNyaGtsIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY2ODAwNDQsImV4cCI6MjExMjI1NjA0NH0.6A7LdgwWjIgOhDZ2-2is_6NslBRtf4K6qWgRqdOm-Kc';
 
+// document.js 中定义的所有 Axure 全局变量
+const AXURE_VAR_KEYS = [
+  'onloadvariable',
+  'shifoudenglujiance',
+  'chongwumingcheng',
+  'dljmsjh',
+  'your_name',
+  'dljmmm',
+  'jiuzhushuliang',
+  'lingyangshuliang',
+  'chongwudanganceshizhi',
+  'shenqing1shijian',
+  'shenqing1mingcheng',
+  'shenqing2shijian',
+  'shenqing2mingcheng',
+  'jiuzhu1shijian',
+  'jiuzhu1mingcheng',
+  'jiuzhu2mingcheng',
+  'jiuzhu2shijian'
+];
+
+function getSavedAxureVars() {
+  try {
+    return JSON.parse(localStorage.getItem('maolin_axure_vars') || '{}');
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveAxureVar(name, value) {
+  if (!name) return;
+  const key = String(name).toLowerCase();
+  if (!AXURE_VAR_KEYS.includes(key)) return;
+  const saved = getSavedAxureVars();
+  saved[key] = value === undefined || value === null ? '' : String(value);
+  localStorage.setItem('maolin_axure_vars', JSON.stringify(saved));
+}
+
+function snapshotAllAxureVars() {
+  try {
+    if (!window.$axure || typeof $axure.getGlobalVariable !== 'function') return;
+    const saved = getSavedAxureVars();
+    let changed = false;
+    AXURE_VAR_KEYS.forEach(k => {
+      const val = $axure.getGlobalVariable(k);
+      if (val !== undefined && val !== null && String(val) !== '' && saved[k] !== String(val)) {
+        saved[k] = String(val);
+        changed = true;
+      }
+    });
+    if (changed) localStorage.setItem('maolin_axure_vars', JSON.stringify(saved));
+  } catch (e) {}
+}
+
 // 通用写入函数
 async function saveToSupabase(tableName, dataObj) {
   try {
@@ -32,25 +86,38 @@ async function loadFromSupabase(tableName) {
   return await res.json();
 }
 
-// 同步写入当前页面与父框架（start.html iframe 模式）的 Axure 全局变量和 URL 哈希
+// 同步写入当前页面与父框架（start.html iframe 模式）的所有 Axure 全局变量和 URL 哈希
 function syncAxureUserVars(user, nick) {
-  if (!user || !nick) return;
+  const saved = getSavedAxureVars();
+  if (user && nick) {
+    saved.shifoudenglujiance = '1';
+    saved.your_name = nick;
+    saved.dljmsjh = user;
+    localStorage.setItem('maolin_axure_vars', JSON.stringify(saved));
+  }
 
-  // 1. 修正 URL 哈希（补全 shifoudenglujiance=1、your_name、dljmsjh）
+  // 1. 修正 URL 哈希（把所有已保存的全局变量补进哈希，供 Axure 初始化读取）
   try {
     const hash = window.location.hash || '';
     const cleanHash = hash.replace(/^#/, '');
     const params = new URLSearchParams(cleanHash);
-    if (params.get('shifoudenglujiance') !== '1' || !params.get('your_name') || !params.get('dljmsjh')) {
-      params.set('shifoudenglujiance', '1');
-      params.set('your_name', nick);
-      params.set('dljmsjh', user);
+    let hashChanged = false;
+
+    Object.keys(saved).forEach(k => {
+      const v = saved[k];
+      if (v !== '' && !params.get(k)) {
+        params.set(k, v);
+        hashChanged = true;
+      }
+    });
+
+    if (hashChanged) {
       params.set('CSUM', '1');
       history.replaceState(null, '', '#' + params.toString());
     }
   } catch (e) {}
 
-  // 2. 写入 Axure 运行时全局变量（同时兼容单页模式与 start.html iframe 模式）
+  // 2. 写入 Axure 运行时全局变量，并劫持设值函数实现自动持久化
   const targets = [window];
   try {
     if (window.parent && window.parent !== window) targets.push(window.parent);
@@ -58,10 +125,35 @@ function syncAxureUserVars(user, nick) {
 
   targets.forEach(win => {
     try {
-      if (win.$axure && typeof win.$axure.setGlobalVariable === 'function') {
-        win.$axure.setGlobalVariable('shifoudenglujiance', '1');
-        win.$axure.setGlobalVariable('your_name', nick);
-        win.$axure.setGlobalVariable('dljmsjh', user);
+      if (!win.$axure) return;
+
+      // 拦截 $axure.setGlobalVariable
+      if (typeof win.$axure.setGlobalVariable === 'function' && !win.$axure.__maolinSetHooked) {
+        const origSet = win.$axure.setGlobalVariable;
+        win.$axure.setGlobalVariable = function(name, value) {
+          saveAxureVar(name, value);
+          return origSet.apply(this, arguments);
+        };
+        win.$axure.__maolinSetHooked = true;
+      }
+
+      // 拦截 Axure 内部动作实际调用的 globalVariableProvider.setVariableValue
+      if (win.$axure.globalVariableProvider && typeof win.$axure.globalVariableProvider.setVariableValue === 'function' && !win.$axure.globalVariableProvider.__maolinHooked) {
+        const origProviderSet = win.$axure.globalVariableProvider.setVariableValue;
+        win.$axure.globalVariableProvider.setVariableValue = function(name, value) {
+          saveAxureVar(name, value);
+          return origProviderSet.apply(this, arguments);
+        };
+        win.$axure.globalVariableProvider.__maolinHooked = true;
+      }
+
+      // 将缓存的所有全局变量写回 Axure
+      if (typeof win.$axure.setGlobalVariable === 'function') {
+        Object.keys(saved).forEach(k => {
+          if (saved[k] !== '') {
+            win.$axure.setGlobalVariable(k, saved[k]);
+          }
+        });
       }
     } catch (e) {}
   });
@@ -148,6 +240,7 @@ async function loginUser(phone, password) {
 function logoutUser() {
   localStorage.removeItem('maolin_current_user');
   localStorage.removeItem('maolin_current_nick');
+  localStorage.removeItem('maolin_axure_vars');
   try {
     if (window.$axure && typeof $axure.setGlobalVariable === 'function') {
       $axure.setGlobalVariable('shifoudenglujiance', '0');
@@ -157,16 +250,14 @@ function logoutUser() {
   } catch (e) {}
 }
 
-// 3. 在 Axure 页面初始化前尽早注入全局变量，防止 OnPageLoad 误判未登录
+// 3. 在 Axure 页面初始化前尽早注入全部全局变量，并在跳转前兜底保存
 (function injectAxureNativeVars() {
   const user = localStorage.getItem('maolin_current_user');
   const nick = localStorage.getItem('maolin_current_nick');
-  if (!user || !nick) return;
 
   const run = () => syncAxureUserVars(user, nick);
   run();
 
-  // 轮询直到 $axure 就绪，抢在 OnPageLoad 判定前写入全局变量
   let attempts = 0;
   const timer = setInterval(() => {
     attempts++;
@@ -178,4 +269,7 @@ function logoutUser() {
 
   window.addEventListener('DOMContentLoaded', run);
   window.addEventListener('load', run);
+  window.addEventListener('pagehide', snapshotAllAxureVars);
+  window.addEventListener('beforeunload', snapshotAllAxureVars);
+  document.addEventListener('click', () => setTimeout(snapshotAllAxureVars, 50), true);
 })();
