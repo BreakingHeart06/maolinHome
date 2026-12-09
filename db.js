@@ -83,17 +83,17 @@ async function loginUser(phone, password) {
   return { ok: false, msg: '手机号或密码错误（如未注册请先注册）' };
 }
 
-// 3. 全站登录态同步：自动给 Axure 变量赋值 + 顶部显示昵称 + 修复“个人中心”跳转
+// 3. 全站登录态同步：自动给 Axure 变量赋值 + 顶部显示昵称 + 修复个人中心用户名与手机号
 (function syncAxureLoginState() {
-  const user = localStorage.getItem('maolin_current_user');
-  const nick = localStorage.getItem('maolin_current_nick');
+  const user = localStorage.getItem('maolin_current_user'); // 真实手机号
+  const nick = localStorage.getItem('maolin_current_nick'); // 真实昵称
   if (!user || !nick) return;
 
-  // 1) 同步写入 Axure 内置全局变量，防止其他功能弹窗提示“请先登录”
   function applyVars() {
     try {
       if (window.$axure && typeof $axure.setGlobalVariable === 'function') {
         $axure.setGlobalVariable('your_name', nick);
+        $axure.setGlobalVariable('phone', user);
         $axure.setGlobalVariable('OnLoadVariable', '1');
         $axure.setGlobalVariable('login', '1');
       }
@@ -104,15 +104,24 @@ async function loginUser(phone, password) {
   window.addEventListener('load', function() {
     applyVars();
 
-    // 2) 自动填充个人中心等页面的昵称文本框（如 you name / 昵称框）
-    document.querySelectorAll('input[type="text"]').forEach(inp => {
-      const label = inp.parentElement ? inp.parentElement.getAttribute('data-label') : '';
-      if (label === 'you name' || label === 'name' || label === '昵称') {
-        if (!inp.value) inp.value = nick;
+    // 1) 替换页面上的默认占位手机号（如 21323123213213）和默认用户名文本框
+    document.querySelectorAll('span, p, div').forEach(el => {
+      if (el.children.length === 0 && el.innerText.trim() === '21323123213213') {
+        el.innerText = user;
       }
     });
 
-    // 3) 右上角“个人中心”显示当前昵称，且点击时直接进入个人中心页，不再跳去登录页
+    document.querySelectorAll('input[type="text"], input[type="tel"]').forEach(inp => {
+      const val = inp.value.trim();
+      const label = inp.parentElement ? inp.parentElement.getAttribute('data-label') : '';
+      if (val === '21323123213213' || label === 'phone' || label === '号码') {
+        inp.value = user;
+      } else if (label === 'you name' || label === 'name' || label === '昵称') {
+        if (!val) inp.value = nick;
+      }
+    });
+
+    // 2) 右上角“个人中心”显示当前昵称，且点击时直接进入个人中心页
     document.querySelectorAll('span').forEach(sp => {
       if (sp.innerText.trim() === '个人中心') {
         sp.innerText = `个人中心 (${nick})`;
