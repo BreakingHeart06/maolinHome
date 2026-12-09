@@ -36,14 +36,15 @@ async function loadFromSupabase(tableName) {
 function syncAxureUserVars(user, nick) {
   if (!user || !nick) return;
 
-  // 1. 修正 URL 哈希（即使哈希里已有空的 your_name= 也要覆盖写入）
+  // 1. 修正 URL 哈希（补全 shifoudenglujiance=1、your_name、dljmsjh）
   try {
     const hash = window.location.hash || '';
     const cleanHash = hash.replace(/^#/, '');
     const params = new URLSearchParams(cleanHash);
-    if (!params.get('your_name') || !params.get('phone')) {
+    if (params.get('shifoudenglujiance') !== '1' || !params.get('your_name') || !params.get('dljmsjh')) {
+      params.set('shifoudenglujiance', '1');
       params.set('your_name', nick);
-      params.set('phone', user);
+      params.set('dljmsjh', user);
       params.set('CSUM', '1');
       history.replaceState(null, '', '#' + params.toString());
     }
@@ -58,8 +59,9 @@ function syncAxureUserVars(user, nick) {
   targets.forEach(win => {
     try {
       if (win.$axure && typeof win.$axure.setGlobalVariable === 'function') {
+        win.$axure.setGlobalVariable('shifoudenglujiance', '1');
         win.$axure.setGlobalVariable('your_name', nick);
-        win.$axure.setGlobalVariable('phone', user);
+        win.$axure.setGlobalVariable('dljmsjh', user);
       }
     } catch (e) {}
   });
@@ -148,8 +150,9 @@ function logoutUser() {
   localStorage.removeItem('maolin_current_nick');
   try {
     if (window.$axure && typeof $axure.setGlobalVariable === 'function') {
+      $axure.setGlobalVariable('shifoudenglujiance', '0');
       $axure.setGlobalVariable('your_name', '');
-      $axure.setGlobalVariable('phone', '');
+      $axure.setGlobalVariable('dljmsjh', '');
     }
   } catch (e) {}
 }
