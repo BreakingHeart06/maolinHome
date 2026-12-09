@@ -83,13 +83,52 @@ async function loginUser(phone, password) {
   return { ok: false, msg: '手机号或密码错误（如未注册请先注册）' };
 }
 
-// 3. 所有页面加载时：如果已登录，右上角“个人中心”自动显示当前昵称
-window.addEventListener('load', function() {
+// 3. 全站登录态同步：自动给 Axure 变量赋值 + 顶部显示昵称 + 修复“个人中心”跳转
+(function syncAxureLoginState() {
+  const user = localStorage.getItem('maolin_current_user');
   const nick = localStorage.getItem('maolin_current_nick');
-  if (!nick) return;
-  document.querySelectorAll('span').forEach(sp => {
-    if (sp.innerText.trim() === '个人中心') {
-      sp.innerText = `个人中心 (${nick})`;
-    }
+  if (!user || !nick) return;
+
+  // 1) 同步写入 Axure 内置全局变量，防止其他功能弹窗提示“请先登录”
+  function applyVars() {
+    try {
+      if (window.$axure && typeof $axure.setGlobalVariable === 'function') {
+        $axure.setGlobalVariable('your_name', nick);
+        $axure.setGlobalVariable('OnLoadVariable', '1');
+        $axure.setGlobalVariable('login', '1');
+      }
+    } catch (e) {}
+  }
+  applyVars();
+
+  window.addEventListener('load', function() {
+    applyVars();
+
+    // 2) 自动填充个人中心等页面的昵称文本框（如 you name / 昵称框）
+    document.querySelectorAll('input[type="text"]').forEach(inp => {
+      const label = inp.parentElement ? inp.parentElement.getAttribute('data-label') : '';
+      if (label === 'you name' || label === 'name' || label === '昵称') {
+        if (!inp.value) inp.value = nick;
+      }
+    });
+
+    // 3) 右上角“个人中心”显示当前昵称，且点击时直接进入个人中心页，不再跳去登录页
+    document.querySelectorAll('span').forEach(sp => {
+      if (sp.innerText.trim() === '个人中心') {
+        sp.innerText = `个人中心 (${nick})`;
+        const box = sp.closest('.ax_default');
+        if (box) {
+          box.style.cursor = 'pointer';
+          ['mousedown', 'mouseup', 'click'].forEach(evt => {
+            box.addEventListener(evt, function(e) {
+              e.stopImmediatePropagation();
+              if (evt === 'click') {
+                window.location.href = '个人中心.html#your_name=' + encodeURIComponent(nick) + '&CSUM=1';
+              }
+            }, true);
+          });
+        }
+      }
+    });
   });
-});
+})();
