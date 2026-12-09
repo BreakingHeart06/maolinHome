@@ -229,20 +229,45 @@
     <script src="resources/scripts/axure/ios.js"></script>
     <script src="db.js"></script>
     <script>
-      // 拦截“登录”按钮（u448），去云端核对手机号和密码
-      document.getElementById('u448').addEventListener('mousedown', async function(e) {
-        e.stopImmediatePropagation(); // 阻止 Axure 假跳转
-        const phone = document.getElementById('u446_input').value;
-        const pwd = document.getElementById('u447_input').value;
+      (function() {
+        const loginBtn = document.getElementById('u448');
+        const errLabel = document.getElementById('u453');
+        if (errLabel) errLabel.style.display = 'none';
 
-        const res = await loginUser(phone, pwd);
-        if (res.ok) {
-          alert(res.msg);
-          window.location.href = 'index.html';
-        } else {
-          alert(res.msg);
-        }
-      }, true);
+        ['mousedown', 'mouseup', 'click'].forEach(evtName => {
+          loginBtn.addEventListener(evtName, async function(e) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (evtName !== 'click') return;
+
+            if (errLabel) errLabel.style.display = 'none';
+            const phone = document.getElementById('u446_input').value;
+            const pwd = document.getElementById('u447_input').value;
+
+            const res = await loginUser(phone, pwd);
+            if (res.ok) {
+              // 只有账号和密码都在数据库里匹配成功，才放行
+              const nick = localStorage.getItem('maolin_current_nick') || phone;
+              if (window.$axure && $axure.setGlobalVariable) {
+                $axure.setGlobalVariable('your_name', nick);
+                $axure.setGlobalVariable('OnLoadVariable', '1');
+              }
+              alert(res.msg);
+              window.location.href = 'index.html#your_name=' + encodeURIComponent(nick) + '&CSUM=1';
+            } else {
+              // 账号或密码错误：显示红字 + 弹窗提示，留在当前页
+              if (errLabel) {
+                const sp = errLabel.querySelector('span');
+                if (sp) sp.innerText = res.msg;
+                errLabel.style.display = 'block';
+                errLabel.style.visibility = 'visible';
+              }
+              alert(res.msg);
+            }
+          }, true);
+        });
+      })();
     </script>
   </body>
 </html>
+

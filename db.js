@@ -32,7 +32,7 @@ async function loadFromSupabase(tableName) {
   return await res.json();
 }
 
-// 1. 注册新账号（手机号作为唯一登录账号，同时保存昵称）
+// 1. 注册新账号
 async function registerUser(phone, password, nickname) {
   if (!phone || !password) return { ok: false, msg: '手机号和密码不能为空' };
   const nick = (nickname || phone).trim();
@@ -62,7 +62,7 @@ async function registerUser(phone, password, nickname) {
   return { ok: false, msg: '注册失败：' + errText };
 }
 
-// 2. 登录验证（用手机号 + 密码核对数据库）
+// 2. 登录验证
 async function loginUser(phone, password) {
   if (!phone || !password) return { ok: false, msg: '请输入手机号和密码' };
   const qUser = encodeURIComponent(phone.trim());
@@ -83,101 +83,115 @@ async function loginUser(phone, password) {
   return { ok: false, msg: '手机号或密码错误（如未注册请先注册）' };
 }
 
-// 3. 全站登录态同步：自动给 Axure 所有全局变量赋值 + 放行“查看档案”与“个人中心”
+// 3. 精准同步用户登录态（完整保留 Axure 原有所有业务全局变量，不覆盖无关变量）
 (function syncAxureLoginState() {
   const user = localStorage.getItem('maolin_current_user'); // 真实手机号
   const nick = localStorage.getItem('maolin_current_nick'); // 真实昵称
   if (!user || !nick) return;
 
-  function applyVars() {
+  // 辅助函数：把当前页面的全部 Axure 全局变量连同登录态一起带到下一个页面
+  function buildAxureUrl(targetPage) {
+    const params = new URLSearchParams();
+    try {
+      if (window.$axure && $axure.globalVariableProvider && $axure.globalVariableProvider.getVariableValues) {
+        const currentVars = $axure.globalVariableProvider.getVariableValues() || {};
+        Object.keys(currentVars).forEach(k => {
+          if (currentVars[k] !== undefined && currentVars[k] !== '') {
+            params.set(k, currentVars[k]);
+          }
+        });
+      }
+    } catch (e) {}
+    params.set('your_name', nick);
+    params.set('phone', user);
+    params.set('CSUM', '1');
+    return targetPage + '#' + params.toString();
+  }
+
+  function patchUserDisplay() {
+    // 仅更新用户昵称和手机号变量，不动其他任何全局变量
     try {
       if (window.$axure && typeof $axure.setGlobalVariable === 'function') {
         $axure.setGlobalVariable('your_name', nick);
         $axure.setGlobalVariable('phone', user);
-        $axure.setGlobalVariable('OnLoadVariable', '1');
-        $axure.setGlobalVariable('login', '1');
-        // 遍历 Axure 内部所有全局变量，凡是空的或为 0 的状态变量统一激活
-        if ($axure.globalVariableProvider && $axure.globalVariableProvider.getVariableValues) {
-          const allVars = $axure.globalVariableProvider.getVariableValues();
-          Object.keys(allVars || {}).forEach(k => {
-            if (k.toLowerCase().includes('phone') || k.includes('号')) {
-              $axure.setGlobalVariable(k, user);
-            } else if (!allVars[k] || allVars[k] === '0' || allVars[k] === 'false') {
-              $axure.setGlobalVariable(k, nick);
-            }
-          });
-        }
       }
     } catch (e) {}
-  }
-  applyVars();
 
-  window.addEventListener('load', function() {
-    applyVars();
-
-    // 1) 替换页面上的默认占位手机号和用户名文本框
+    // 修正个人中心里的占位手机号（21323123213213）为当前真实手机号
     document.querySelectorAll('span, p, div').forEach(el => {
       if (el.children.length === 0 && el.innerText.trim() === '21323123213213') {
         el.innerText = user;
       }
     });
-
-    document.querySelectorAll('input[type="text"], input[type="tel"]').forEach(inp => {
-      const val = inp.value.trim();
+    document.querySelectorAll('input').forEach(inp => {
+      const val = (inp.value || '').trim();
       const label = inp.parentElement ? inp.parentElement.getAttribute('data-label') : '';
       if (val === '21323123213213' || label === 'phone' || label === '号码') {
         inp.value = user;
-      } else if (label === 'you name' || label === 'name' || label === '昵称') {
-        if (!val) inp.value = nick;
+      } else if ((label === 'you name' || label === 'name' || label === '昵称') && !val) {
+        inp.value = nick;
       }
     });
 
-    // 2) 右上角“个人中心”显示当前昵称并直接跳转
+    // 导航栏“个人中心”显示当前昵称
     document.querySelectorAll('span').forEach(sp => {
       if (sp.innerText.trim() === '个人中心') {
         sp.innerText = `个人中心 (${nick})`;
-        const box = sp.closest('.ax_default');
-        if (box) {
-          box.style.cursor = 'pointer';
-          ['mousedown', 'mouseup', 'click'].forEach(evt => {
-            box.addEventListener(evt, function(e) {
-              e.stopImmediatePropagation();
-              if (evt === 'click') {
-                window.location.href = '个人中心.html#your_name=' + encodeURIComponent(nick) + '&CSUM=1';
-              }
-            }, true);
-          });
+      }
+    });
+  }
+
+  patchUserDisplay();
+  window.addEventListener('DOMContentLoaded', patchUserDisplay);
+  window.addEventListener('load', patchUserDisplay);
+  // 仅在前 1.5 秒内刷新几次 DOM 显示，防止 Axure OnPageLoad 把占位手机号刷回来
+  let n = 0;
+  const t = setInterval(() => {
+    patchUserDisplay();
+    if (++n >= 8) clearInterval(t);
+  }, 200);
+
+  // 已登录状态下，点击“个人中心”或“查看档案”时携带全部 Axure 全局变量正常跳转
+  ['mousedown', 'mouseup', 'click'].forEach(evtName => {
+    document.addEventListener(evtName, function(e) {
+      const box = e.target.closest('.ax_default');
+      if (!box) return;
+      const txt = box.innerText.trim();
+
+      if (txt.startsWith('个人中心')) {
+        e.stopImmediatePropagation();
+        if (evtName === 'click') {
+          window.location.href = buildAxureUrl('个人中心.html');
+        }
+        return;
+      }
+
+      if (txt === '查看档案') {
+        e.stopImmediatePropagation();
+        if (evtName !== 'click') return;
+        const btnRect = box.getBoundingClientRect();
+        let petName = '';
+        let minDist = 9999;
+        document.querySelectorAll('.ax_default span').forEach(sp => {
+          const name = sp.innerText.trim();
+          if (!name || ['查看档案', '疫苗完成', '已绝育', '待领养', '我要领养', '首页', '找TA领养', '申请领养', '宠物档案', '救助发布'].includes(name)) return;
+          if (name.startsWith('个人中心') || name.includes('毛邻家园')) return;
+          const r = sp.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) return;
+          const dx = btnRect.left - r.left;
+          const dy = Math.abs(btnRect.top - r.top);
+          if (dx > -50 && dx < 350 && dy < 120) {
+            const dist = Math.hypot(dx, dy);
+            if (dist < minDist) {
+              minDist = dist;
+              petName = name;
+            }
+          }
+        });
+        if (petName) {
+          window.location.href = buildAxureUrl(encodeURIComponent(petName) + '.html');
         }
       }
-    });
-
-    // 3) 拦截“查看档案”按钮：已登录时直接跳往对应动物档案页，不弹“请先登录”
-    document.querySelectorAll('span').forEach(sp => {
-      if (sp.innerText.trim() === '查看档案') {
-        const btnBox = sp.closest('.ax_default');
-        if (!btnBox) return;
-        btnBox.style.cursor = 'pointer';
-        ['mousedown', 'mouseup', 'click'].forEach(evt => {
-          btnBox.addEventListener(evt, function(e) {
-            e.stopImmediatePropagation();
-            if (evt !== 'click') return;
-            // 自动寻找同一张卡片里的动物名字（如 小橘 / 可乐 / 麻薯 等）
-            const btnRect = btnBox.getBoundingClientRect();
-            let petName = '';
-            document.querySelectorAll('span').forEach(other => {
-              const txt = other.innerText.trim();
-              if (!txt || txt === '查看档案' || txt === '疫苗完成' || txt === '已绝育' || txt === '待领养') return;
-              const r = other.getBoundingClientRect();
-              if (Math.abs(r.top - btnRect.top) < 60 && Math.abs(r.left - btnRect.left) < 260) {
-                petName = txt;
-              }
-            });
-            if (petName) {
-              window.location.href = encodeURIComponent(petName) + '.html#your_name=' + encodeURIComponent(nick) + '&CSUM=1';
-            }
-          }, true);
-        });
-      }
-    });
+    }, true);
   });
 })();
